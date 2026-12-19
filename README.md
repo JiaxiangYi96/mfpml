@@ -5,9 +5,9 @@
 ---
 
 [**Documentation**](https://jiaxiangyi96.github.io/mfpml/)
-| [**Installation**](https://jiaxiangyi96.github.io/mfpml/get_started.html)
+| [**Installation**](#installation)
 | [**GitHub**](https://github.com/JiaxiangYi96/mfpml)
-| [**Tutorials**](https://github.com/JiaxiangYi96/mfpml/tree/main/tutorials)
+| [**Tutorials**](tutorials/)
 
 
 # MFPML: Multi-Fidelity Probabilistic Machine Learning Library
@@ -26,6 +26,48 @@
 - [1] Delft University of Technology
 - [2] City University of Hong Kong
 
+## Installation
+
+**Install from source to run the examples and notebooks on this branch.**
+[PyPI 1.0.0](https://pypi.org/project/mfpml/1.0.0/) uses an older API and
+does not include `GaussianProcessRegression`.
+
+### Create an environment
+
+Choose either Conda or venv. The examples below use Python 3.12.
+For older checkouts that require Python below 3.12, use Python 3.11.
+
+With Conda, run these commands.
+
+```bash
+conda create -n mfpml python=3.12
+conda activate mfpml
+```
+
+With venv, use Python 3.12 to run `python -m venv .venv`. Activate it with
+`.\.venv\Scripts\Activate.ps1` in Windows PowerShell or
+`source .venv/bin/activate` in Bash or Zsh.
+
+### Install from source
+
+```bash
+git clone --branch pr/2.0 https://github.com/JiaxiangYi96/mfpml.git
+cd mfpml
+python -m pip install -e .
+```
+
+If you already have this branch checked out, run just the last command
+from the repository root. Pip installs the local code in editable mode
+and automatically installs NumPy, SciPy, Matplotlib, pandas and scikit-learn
+using the specifications in [requirements.txt](requirements.txt).
+
+### Install from PyPI
+
+To use the published release, run `python -m pip install mfpml` in a separate
+environment and follow the examples for that release.
+
+---
+
 ## 🚀 **Key Features**
 
 ### 1. Multi-Fidelity Design of Experiments (DoE)
@@ -33,26 +75,17 @@ Efficient sampling methods to generate design points for optimization and modeli
 - **Multi-Fidelity Samplers**: Sampling with **Sobol sequences** and **Latin Hypercube Sampling (LHS)**.
 - **Single-Fidelity Samplers**: Random, Sobol, and LHS sampling.
 
-Example:
+Generate four high-fidelity points nested within eight low-fidelity points
+in the unit square.
+
 ```python
 import numpy as np
 from mfpml.design_of_experiment.mf_samplers import MFSobolSequence
-# Define the input design space
-design_space = np.array([[0, 1], [0, 1]])
-# define the sampler
-sampler = MFSobolSequence(design_space=design_space, num_fidelity=2, nested=True)
-# get samples
-samples = sampler.get_samples(num_samples=[2, 5])
-# print samples
-print(samples)
-    [array([[0.64763958, 0.28450888],
-            [0.36683413, 0.68135563]]),
-     array([[0.64763958, 0.28450888],
-            [0.36683413, 0.68135563],
-            [0.48028161, 0.47841079],
-            [0.51099956, 0.61233338],
-            [0.92215368, 0.08658168]])]
 
+sampler = MFSobolSequence(
+    design_space=np.array([[0, 1], [0, 1]]), num_fidelity=2, nested=True
+)
+high, low = sampler.get_samples(num_samples=[4, 8])
 ```
 
 ---
@@ -63,71 +96,81 @@ Model expensive functions with state-of-the-art surrogate techniques:
 - **Co-Kriging** for multi-fidelity modeling
 - **Hierarchical and Scaled Kriging** variants
 
-[**Example**](https://jiaxiangyi96.github.io/mfpml/multi_fidelity_kriging_models.html):
-```python
-from mfpml.models.co_kriging import CoKriging
+Train a Co-Kriging model on two fidelities of the Forrester function and
+predict the high-fidelity response at 100 points.
 
-model = CoKriging(design_space=input_domain, # np.ndarray
-                optimizer_restart=10)
-model.train(X_train, Y_train)  # Train the model
-Y_pred, sigma = model.predict(X_test, return_std=True)  # Predict outputs
+```python
+import numpy as np
+from mfpml.design_of_experiment.mf_samplers import MFSobolSequence
+from mfpml.models.co_kriging import CoKriging
+from mfpml.problems.mf_functions import Forrester_1b
+
+problem = Forrester_1b()
+sampler = MFSobolSequence(design_space=problem.input_domain, num_fidelity=2)
+X_train = sampler.get_samples(num_samples=[4, 16])
+Y_train = problem(X_train)
+
+model = CoKriging(design_space=problem.input_domain)
+model.train(X_train, Y_train)
+X_test = np.linspace(0, 1, 100).reshape(-1, 1)
+mean, std = model.predict(X_test, return_std=True)
 ```
 
 ---
 
 ### 3. Multi-Fidelity Bayesian Optimization
-Efficient optimization algorithms to solve black-box problems:
-- **Single-Fidelity Bayesian Optimization, see [Example](https://jiaxiangyi96.github.io/mfpml/optimization.html#single-fidelity-bayesian-optimization)**
-- **Multi-Fidelity Bayesian Optimization, see [Example](https://jiaxiangyi96.github.io/mfpml/optimization.html#multi-fidelity-bayesian-optimization)**
+
+Minimize the Forrester function with a high-fidelity evaluation cost five
+times that of a low-fidelity evaluation.
+
 ```python
-from mfpml.problems.mf_functions import Forrester_1a
+from mfpml.optimization.mf_acquisitions import VFEI
 from mfpml.optimization.mf_uncons_bo import mfUnConsBayesOpt
-from mfpml.optimization.mf_acqusitions import  AugmentedEI,
+from mfpml.problems.mf_functions import Forrester_1a
 
-
-# define problem
-problem = Forrester_1a()
-# define the optimizer
-optimizer = mfUnConsBayesOpt(problem=problem,
-                            acquisition=VFEI(),
-                            num_init=[5, 20],
-                            )
-# execute the optimizer
+optimizer = mfUnConsBayesOpt(
+    problem=Forrester_1a(), acquisition=VFEI(), num_init=[4, 12], seed=4
+)
 optimizer.run_optimizer(max_iter=20, stopping_error=0.01, cost_ratio=5.0)
 ```
----
-
-## 📦 **Installation**
-
-Install MFPML via `pip`:
-```bash
-pip install mfpml
-```
-
-Or install from source:
-```bash
-git clone https://github.com/your_username/mfpml.git
-cd mfpml
-pip install .
-```
 
 ---
 
-## 📚 **Documentation**
+## Documentation and Tutorials
 
-You can also explore the tutorials provided by sphinx online [documentation](https://jiaxiangyi96.github.io/mfpml/index.html) or by Jupyter [Notebooks](https://github.com/JiaxiangYi96/mfpml/tree/main/tutorials):
+Read the [online documentation](https://jiaxiangyi96.github.io/mfpml/) or
+explore the [notebooks in this checkout](tutorials/).
 
+- [Sampling designs](tutorials/samplers.ipynb)
+- [Gaussian process regression](tutorials/gaussian_process_regression.ipynb)
+- [Multi-fidelity Gaussian process models](tutorials/mf_gpr.ipynb)
+- [Single-fidelity Bayesian optimization](tutorials/bayesian_optimization.ipynb)
+- [Multi-fidelity Bayesian optimization](tutorials/mf_bayesian_optimization.ipynb)
+
+After installing from source, launch JupyterLab from the repository root
+in the same environment. Select that environment's Python kernel.
+
+```bash
+python -m pip install jupyterlab
+python -m jupyter lab tutorials/
+```
 
 ---
 
-## ✅ **Testing**
+## Testing
 
-To ensure everything works correctly, run the test suite using `pytest`:
+After installing from source, install the test dependencies and run the
+suite from the repository root.
+
 ```bash
-pytest
+python -m pip install -r tests/requirements.txt
+python -m pytest tests
 ```
 
-
+For reproducibility, the test suite passed on Windows with Python 3.12.13,
+NumPy 1.26.4, SciPy 1.17.1, Matplotlib 3.11.2, pandas 3.0.6,
+scikit-learn 1.10.0, pytest 9.2.0 and pytest-cov 7.1.0.
+These versions describe one tested environment.
 
 ---
 
